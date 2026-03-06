@@ -1,0 +1,39 @@
+{
+  "name": "gitnoys",
+  "version": "1.0.0",
+  "description": "btop-inspired Git dashboard for your terminal",
+  "type": "module",
+  "bin": {
+    "gitnoys": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node build.js",
+    "prepublishOnly": "npm run build",
+    "start": "npm run build && node dist/cli.js",
+    "dev": "tsx --watch src/cli.jsx"
+  },
+  "keywords": [
+    "git",
+    "tui",
+    "terminal",
+    "dashboard",
+    "cli",
+    "btop"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "gitnoys": "^1.0.0",
+    "ink": "^5.2.1",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.3",
+    "tsx": "^4.19.0"
+  }
+}
