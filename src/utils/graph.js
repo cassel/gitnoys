@@ -1,5 +1,5 @@
 // ASCII commit graph renderer
-// Takes a list of commits (with parents) and renders graph lines
+// Returns per-character color info for colored rendering
 
 const GLYPHS = {
   commit: '\u25CF',    // ●
@@ -23,7 +23,6 @@ export function buildGraph(commits) {
     // Find which column this commit occupies
     let col = columns.indexOf(commit.hash);
     if (col === -1) {
-      // New branch - find first empty column or add new one
       col = columns.indexOf(null);
       if (col === -1) {
         col = columns.length;
@@ -33,32 +32,31 @@ export function buildGraph(commits) {
       }
     }
 
-    // Build the graph line for this commit
-    const graphChars = [];
+    // Build colored graph chars: array of { char, colIndex }
+    const chars = [];
     for (let i = 0; i < columns.length; i++) {
       if (i === col) {
-        graphChars.push(GLYPHS.commit);
+        chars.push({ char: GLYPHS.commit, colIndex: i });
       } else if (columns[i] !== null) {
-        graphChars.push(GLYPHS.line);
+        chars.push({ char: GLYPHS.line, colIndex: i });
       } else {
-        graphChars.push(' ');
+        chars.push({ char: ' ', colIndex: -1 });
       }
-      if (i < columns.length - 1) graphChars.push(' ');
+      if (i < columns.length - 1) {
+        chars.push({ char: ' ', colIndex: -1 });
+      }
     }
 
-    // Now update columns for parents
+    // Update columns for parents
     const parents = commit.parents || [];
-    // First parent continues in same column
     if (parents.length > 0) {
       columns[col] = parents[0];
     } else {
       columns[col] = null;
     }
 
-    // Additional parents get new columns (merge)
     for (let p = 1; p < parents.length; p++) {
       const parentHash = parents[p];
-      // Check if parent is already tracked
       if (!columns.includes(parentHash)) {
         const emptyCol = columns.indexOf(null);
         if (emptyCol !== -1) {
@@ -69,13 +67,13 @@ export function buildGraph(commits) {
       }
     }
 
-    // Clean up trailing null columns
     while (columns.length > 0 && columns[columns.length - 1] === null) {
       columns.pop();
     }
 
     result.push({
-      graphLine: graphChars.join(''),
+      chars,
+      graphLine: chars.map(c => c.char).join(''),
       col,
       isMerge: parents.length > 1,
     });

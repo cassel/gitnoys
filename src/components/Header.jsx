@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { C } from '../theme.js';
 
-export function Header({ repoName, branch, ahead, behind, dirty, loading, cols }) {
+export function Header({ repoName, branch, ahead, behind, dirty, loading, cols, isSubmodule }) {
   const innerW = Math.max(1, cols - 2);
   const branchStr = branch || 'detached';
   const dirtyStr = dirty ? ' *' : '';
@@ -20,6 +20,7 @@ export function Header({ repoName, branch, ahead, behind, dirty, loading, cols }
         <Text bold color={C.green}>gitN{'\u00D3'}YS</Text>
         <Text color={C.border}> {'\u2502'} </Text>
         <Text bold color={C.cyan}>{repoName || '...'}</Text>
+        {isSubmodule && <Text color={C.amber}> [submodule]</Text>}
         <Text color={C.border}> {'\u2502'} </Text>
         <Text bold color={C.amber}>{branchStr}</Text>
         {dirty && <Text color={C.amber}> *</Text>}

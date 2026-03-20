@@ -1,6 +1,6 @@
 import { exec } from './exec.js';
 
-const DELIM = '\x00';
+const DELIM = '\x1f'; // unit separator (safe for execFile)
 const FORMAT = ['%H', '%h', '%an', '%ar', '%s', '%D', '%P'].join(DELIM);
 
 export async function getLog(cwd, { maxCount = 500, ref } = {}) {

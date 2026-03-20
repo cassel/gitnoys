@@ -38,17 +38,19 @@ export async function getStatus(cwd) {
     // Ordinary changed entry
     else if (line.startsWith('1 ')) {
       const parts = line.split(' ');
-      // parts[1] = XY status codes
+      // parts[1] = XY, parts[2] = sub
       const xy = parts[1];
+      const sub = parts[2];
       const path = parts.slice(8).join(' ');
       const indexStatus = xy[0];
       const worktreeStatus = xy[1];
+      const isSubmodule = sub.startsWith('S');
 
       if (indexStatus !== '.') {
-        staged.push({ file: path, status: indexStatus });
+        staged.push({ file: path, status: indexStatus, isSubmodule });
       }
       if (worktreeStatus !== '.') {
-        unstaged.push({ file: path, status: worktreeStatus });
+        unstaged.push({ file: path, status: worktreeStatus, isSubmodule });
       }
     }
     // Renamed/copied entry

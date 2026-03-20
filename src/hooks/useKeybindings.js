@@ -2,9 +2,11 @@ import { useCallback } from 'react';
 import { useInput } from 'ink';
 import { useAppState } from '../state/context.jsx';
 import {
-  cyclePanel, moveCursor, setMode, setDialog, clearDialog,
+  cyclePanel, moveCursor, setCursor, setMode, setDialog, clearDialog,
   openCommandPalette, closeCommandPalette, setSearch, clearSearch,
-  cycleFileSection, setSelectedFile, setStatusMessage,
+  cycleFileSection, setFileSection, setSelectedFile, setStatusMessage,
+  setActivePanel, scrollDiff, setDiffScroll,
+  navigateSubmodule, navigateBack,
 } from '../state/actions.js';
 import { stageFile, unstageFile, stageAll, discardFile, commit, commitAmend } from '../git/stage.js';
 import { stashPush, stashPop } from '../git/stash.js';
@@ -12,7 +14,9 @@ import { push, pull, fetch } from '../git/remote.js';
 import { undoLastAction } from '../git/rebase.js';
 import { checkoutBranch, createBranch } from '../git/branch.js';
 
-export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getSelectedItem }) {
+const PAGE_SIZE = 10;
+
+export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getSelectedItem, openTheme, isOverlayOpen }) {
   const { state, dispatch } = useAppState();
   const cwd = state.git.cwd;
 
@@ -41,11 +45,68 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
       return;
     }
 
-    // Arrow navigation
-    if (key.upArrow || key.downArrow) {
-      const delta = key.downArrow ? 1 : -1;
+    // Arrow / vim navigation
+    if (key.upArrow || input === 'k') {
       const max = getListLength();
-      dispatch(moveCursor(delta, max));
+      dispatch(moveCursor(-1, max));
+      return;
+    }
+    if (key.downArrow || input === 'j') {
+      const max = getListLength();
+      dispatch(moveCursor(1, max));
+      return;
+    }
+
+    // Page Up / Page Down
+    if (key.pageUp || (key.ctrl && input === 'u')) {
+      const max = getListLength();
+      dispatch(moveCursor(-PAGE_SIZE, max));
+      return;
+    }
+    if (key.pageDown || (key.ctrl && input === 'd')) {
+      const max = getListLength();
+      dispatch(moveCursor(PAGE_SIZE, max));
+      return;
+    }
+
+    // Home / End
+    if (key.home || input === 'g') {
+      dispatch(setCursor(0));
+      return;
+    }
+    if (key.end || input === 'G') {
+      const max = getListLength();
+      dispatch(setCursor(Math.max(0, max - 1)));
+      return;
+    }
+
+    // Direct panel jump: 1-4
+    if (input === '1') { dispatch(setActivePanel('branches')); return; }
+    if (input === '2') { dispatch(setActivePanel('files')); return; }
+    if (input === '3') { dispatch(setActivePanel('commits')); return; }
+    if (input === '4') { dispatch(setActivePanel('stash')); return; }
+
+    // Section jump keys (files panel)
+    if (input === 'u' && state.activePanel === 'files') {
+      dispatch(setFileSection('unstaged'));
+      return;
+    }
+    if (input === 'i' && state.activePanel === 'files') {
+      dispatch(setFileSection('staged'));
+      return;
+    }
+    if (input === 'n' && state.activePanel === 'files') {
+      dispatch(setFileSection('untracked'));
+      return;
+    }
+
+    // Diff scroll: [ and ] or < and >
+    if (input === '[' || input === '<') {
+      dispatch(scrollDiff(-PAGE_SIZE));
+      return;
+    }
+    if (input === ']' || input === '>') {
+      dispatch(scrollDiff(PAGE_SIZE));
       return;
     }
 
@@ -61,9 +122,10 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
       return;
     }
 
-    // Section cycling in files panel
-    if (input === '\t' && state.activePanel === 'files') {
-      dispatch(cycleFileSection());
+    // Backspace / h: navigate back from submodule
+    if ((key.backspace || key.delete) && state.git.cwdStack.length > 0) {
+      dispatch(navigateBack());
+      dispatch(setStatusMessage('Back to parent repo'));
       return;
     }
 
@@ -87,6 +149,9 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
       return;
     }
 
+    // Theme selector
+    if (input === 't') { openTheme?.(); return; }
+
     // Command palette
     if (key.ctrl && input === 'p') {
       dispatch(openCommandPalette());
@@ -97,14 +162,52 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
     if (input === '?') {
       dispatch(setDialog({
         type: 'confirm',
-        title: 'Keybindings',
+        title: 'gitNOYS Keybindings',
         message: [
-          'Tab: cycle panels  Space: stage/unstage',
-          'a: stage all  c: commit  C: amend  d: discard',
-          'p: push  P: pull  f: fetch  s: stash  S: stash pop',
-          'b: new branch  z: undo  R: refresh  /: search',
-          'Ctrl+P: command palette  q: quit  ?: help',
+          'NAVIGATION',
+          '  Tab ........... cycle panels',
+          '  1-4 ........... jump to panel',
+          '  j/k or arrows . navigate list',
+          '  PgUp/PgDn ..... jump 10 items',
+          '  g/G ........... first / last',
+          '  Enter ......... select / open submodule',
+          '  Backspace ..... back from submodule',
+          '',
+          'FILES SECTIONS',
+          '  u ............. unstaged',
+          '  i ............. staged',
+          '  n ............. untracked',
+          '',
+          'DIFF',
+          '  [ / ] ......... scroll diff',
+          '',
+          'STAGING & COMMIT',
+          '  Space ......... stage / unstage file',
+          '  a ............. stage all files',
+          '  c ............. commit',
+          '  C ............. amend last commit',
+          '  d ............. discard changes',
+          '',
+          'REMOTE',
+          '  p ............. push',
+          '  P ............. pull',
+          '  f ............. fetch',
+          '',
+          'BRANCH & STASH',
+          '  b ............. new branch',
+          '  s ............. stash push',
+          '  S ............. stash pop',
+          '  z ............. undo (reflog)',
+          '',
+          'UI',
+          '  t ............. change theme',
+          '  / ............. search',
+          '  Ctrl+P ........ command palette',
+          '  R ............. refresh',
+          '  ? ............. this help',
+          '  q ............. quit',
         ].join('\n'),
+        width: 50,
       }));
       return;
     }
@@ -115,6 +218,14 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
     if (!item) return;
 
     if (state.activePanel === 'files') {
+      // Submodule: navigate into it
+      if (item.isSubmodule) {
+        const { join } = await import('path');
+        const subCwd = join(cwd, item.file);
+        dispatch(navigateSubmodule(subCwd));
+        dispatch(setStatusMessage(`Entered submodule: ${item.file}`));
+        return;
+      }
       dispatch(setSelectedFile(item.file, state.panels.files.section === 'staged'));
       await refreshDiff(item.file, state.panels.files.section === 'staged');
     } else if (state.activePanel === 'branches') {
@@ -192,7 +303,7 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
   }, [dispatch, cwd, runGitAction]);
 
   useInput((input, key) => {
-    // Escape always closes overlays
+    // Escape: close overlays, or navigate back from submodule
     if (key.escape) {
       if (state.mode === 'input' || state.mode === 'confirm') {
         dispatch(clearDialog());
@@ -206,10 +317,15 @@ export function useKeybindings({ refresh, refreshDiff, exit, getListLength, getS
         dispatch(closeCommandPalette());
         return;
       }
+      if (state.mode === 'normal' && state.git.cwdStack.length > 0) {
+        dispatch(navigateBack());
+        dispatch(setStatusMessage('Back to parent repo'));
+        return;
+      }
       return;
     }
 
-    if (state.mode === 'normal') {
+    if (state.mode === 'normal' && !isOverlayOpen?.()) {
       handleNormalMode(input, key);
     }
     // Input/confirm/search/command modes are handled by their respective overlay components

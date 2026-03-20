@@ -13,29 +13,43 @@ const STATUS_CONFIG = {
   '?': { color: C.dim, prefix: '?', label: 'untracked' },
 };
 
-export function FilesPanel({ status, section, cursor, selectedFile, focused, innerW }) {
+const SECTION_KEYS = {
+  staged: 'i',
+  unstaged: 'u',
+  untracked: 'n',
+};
+
+export function FilesPanel({ status, section, cursor, selectedFile, focused, innerW, height }) {
   if (!status) return <Text color={C.dim}>Loading...</Text>;
 
   const { staged, unstaged, untracked } = status;
   const sections = [
-    { key: 'staged', label: 'STAGED', items: staged, color: C.green },
     { key: 'unstaged', label: 'UNSTAGED', items: unstaged, color: C.amber },
+    { key: 'staged', label: 'STAGED', items: staged, color: C.green },
     { key: 'untracked', label: 'UNTRACKED', items: untracked, color: C.dim },
   ];
 
-  const activeSection = sections.find(s => s.key === section) || sections[1];
+  const activeSection = sections.find(s => s.key === section) || sections[0];
   const fileW = Math.max(10, innerW - 12);
+  const maxVisible = Math.max(1, (height || 20) - 6);
+  const items = activeSection.items || [];
+
+  // Scroll window
+  const scrollStart = Math.max(0, Math.min(cursor - Math.floor(maxVisible / 2), items.length - maxVisible));
+  const visibleItems = items.slice(scrollStart, scrollStart + maxVisible);
 
   return (
     <Box flexDirection="column">
-      {/* Section tabs */}
+      {/* Section tabs with shortcut keys */}
       <Text wrap="truncate">
         {sections.map((s, i) => {
           const isActive = s.key === section;
           const count = s.items?.length || 0;
+          const hotkey = SECTION_KEYS[s.key];
           return (
             <React.Fragment key={s.key}>
               {i > 0 && <Text color={C.border}> {'\u2502'} </Text>}
+              <Text color={isActive ? C.bright : C.dim}>{hotkey}:</Text>
               <Text bold={isActive} color={isActive ? s.color : C.dim}>
                 {s.label}({count})
               </Text>
@@ -46,7 +60,8 @@ export function FilesPanel({ status, section, cursor, selectedFile, focused, inn
       <Text wrap="truncate" color={C.border}>{'\u2500'.repeat(Math.max(1, innerW - 2))}</Text>
 
       {/* File list */}
-      {(activeSection.items || []).map((f, i) => {
+      {visibleItems.map((f, vi) => {
+        const i = vi + scrollStart;
         const cfg = STATUS_CONFIG[f.status] || STATUS_CONFIG['?'];
         const isActive = focused && i === cursor;
         const isSel = selectedFile === f.file;
@@ -57,11 +72,15 @@ export function FilesPanel({ status, section, cursor, selectedFile, focused, inn
             <Text color={isActive ? C.bright : C.dim}>{marker} </Text>
             <Text color={cfg.color}>{cfg.prefix} </Text>
             <Text color={C.text}>{trunc(f.file, fileW)}</Text>
+            {f.isSubmodule && <Text color={C.cyan}> [sub]</Text>}
           </Text>
         );
       })}
-      {(!activeSection.items || activeSection.items.length === 0) && (
+      {items.length === 0 && (
         <Text color={C.dim}> No {activeSection.label.toLowerCase()} files</Text>
+      )}
+      {items.length > maxVisible && (
+        <Text color={C.dim}> [{scrollStart + 1}-{Math.min(scrollStart + maxVisible, items.length)} of {items.length}]</Text>
       )}
     </Box>
   );

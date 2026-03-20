@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useEffect } from 'react';
+import React, { useCallback, useMemo, useEffect, useState, useRef } from 'react';
 import { Box, Text, useApp } from 'ink';
 import { AppProvider, useAppState } from './state/context.jsx';
 import {
@@ -22,7 +22,8 @@ import { ConfirmDialog } from './components/ConfirmDialog.jsx';
 import { InputDialog } from './components/InputDialog.jsx';
 import { CommandPalette } from './components/CommandPalette.jsx';
 import { SearchOverlay } from './components/SearchOverlay.jsx';
-import { C } from './theme.js';
+import { ThemeSelector } from './components/ThemeSelector.jsx';
+import { C, getThemeName } from './theme.js';
 import { stageAll, stageFile, unstageFile, discardFile, commit, commitAmend } from './git/stage.js';
 import { stashPush, stashPop, stashApply } from './git/stash.js';
 import { push, pull, fetch } from './git/remote.js';
@@ -38,17 +39,31 @@ function GitApp() {
 
   const { git, activePanel, mode, dialog, commandPalette, search, statusMessage, loading } = state;
   const cwd = git.cwd;
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [themeKey, setThemeKey] = useState(0); // force re-render on theme change
+
+  // Auto-clear status message after 4 seconds
+  const statusTimer = useRef(null);
+  useEffect(() => {
+    if (statusMessage && !statusMessage.startsWith('Running:')) {
+      clearTimeout(statusTimer.current);
+      statusTimer.current = setTimeout(() => {
+        dispatch(setStatusMessage(''));
+      }, 4000);
+    }
+    return () => clearTimeout(statusTimer.current);
+  }, [statusMessage, dispatch]);
 
   // Layout calculations
-  const leftW = Math.max(20, Math.floor(cols * 0.22));
-  const rightW = Math.max(20, Math.floor(cols * 0.35));
-  const centerW = Math.max(20, cols - leftW - rightW);
+  const leftW = Math.max(20, Math.floor(cols * 0.18));
+  const centerW = Math.max(24, Math.floor(cols * 0.32));
+  const rightW = Math.max(24, cols - leftW - centerW);
   const headerH = 3;
   const statusBarH = 1;
   const mainH = Math.max(6, rows - headerH - statusBarH);
-  const branchH = Math.floor(mainH * 0.6);
+  const branchH = Math.floor(mainH * 0.72);
   const stashH = mainH - branchH;
-  const filesH = Math.floor(mainH * 0.45);
+  const filesH = Math.floor(mainH * 0.5);
   const commitH = mainH - filesH;
 
   const leftInnerW = leftW - 4;
@@ -81,6 +96,19 @@ function GitApp() {
     }
   }, [activePanel, git, state.panels]);
 
+  // Auto-preview diff when cursor moves in files panel
+  const filesCursor = state.panels.files.cursor;
+  const filesSection = state.panels.files.section;
+  useEffect(() => {
+    if (activePanel === 'files' && git.status) {
+      const item = getFileItem(git.status, filesSection, filesCursor);
+      if (item && !item.isSubmodule) {
+        dispatch(setSelectedFile(item.file, filesSection === 'staged'));
+        refreshDiff(item.file, filesSection === 'staged');
+      }
+    }
+  }, [filesCursor, filesSection, activePanel]);
+
   // Run a git action with status feedback
   const runGitAction = useCallback(async (label, fn) => {
     dispatch(setStatusMessage(`${label}...`));
@@ -97,7 +125,7 @@ function GitApp() {
     }
   }, [dispatch, refresh]);
 
-  // Auto-refresh diff when selected file changes
+  // Auto-refresh diff when selected file changes (manual Enter)
   useEffect(() => {
     if (git.selectedFile) {
       refreshDiff(git.selectedFile, git.selectedDiffStaged);
@@ -111,6 +139,8 @@ function GitApp() {
     exit,
     getListLength,
     getSelectedItem,
+    openTheme: () => setThemeOpen(true),
+    isOverlayOpen: () => themeOpen,
   });
 
   // Dirty flag
@@ -170,6 +200,7 @@ function GitApp() {
       }
       case 'undo': await runGitAction('undo', () => undoLastAction(cwd)); break;
       case 'refresh': await refresh(); break;
+      case 'theme': setThemeOpen(true); break;
       case 'help':
         dispatch(setDialog({
           type: 'confirm', title: 'Keybindings',
@@ -190,21 +221,23 @@ function GitApp() {
         dirty={dirty}
         loading={loading}
         cols={cols}
+        isSubmodule={git.cwdStack.length > 0}
       />
 
       {/* Main panels */}
       <Box flexDirection="row" height={mainH}>
         {/* Left column: Branches + Stash */}
         <Box flexDirection="column" width={leftW}>
-          <Panel title="BRANCHES" titleColor={C.cyan} focused={activePanel === 'branches'} width={leftW} height={branchH}>
+          <Panel title="BRANCHES" titleColor={C.cyan} focused={activePanel === 'branches'} width={leftW} height={branchH} shortcut="1">
             <BranchPanel
               branches={git.branches}
               cursor={state.panels.branches.cursor}
               focused={activePanel === 'branches'}
               innerW={leftInnerW}
+              height={branchH}
             />
           </Panel>
-          <Panel title="STASH" titleColor={C.amber} focused={activePanel === 'stash'} width={leftW} height={stashH}>
+          <Panel title="STASH" titleColor={C.amber} focused={activePanel === 'stash'} width={leftW} height={stashH} shortcut="4">
             <StashPanel
               stashes={git.stashes}
               cursor={state.panels.stash.cursor}
@@ -216,7 +249,7 @@ function GitApp() {
 
         {/* Center column: Files + Commits */}
         <Box flexDirection="column" width={centerW}>
-          <Panel title="FILES" titleColor={C.amber} focused={activePanel === 'files'} width={centerW} height={filesH}>
+          <Panel title="FILES" titleColor={C.amber} focused={activePanel === 'files'} width={centerW} height={filesH} shortcut="2">
             <FilesPanel
               status={git.status}
               section={state.panels.files.section}
@@ -224,9 +257,10 @@ function GitApp() {
               selectedFile={git.selectedFile}
               focused={activePanel === 'files'}
               innerW={centerInnerW}
+              height={filesH}
             />
           </Panel>
-          <Panel title="COMMITS" titleColor={C.cyan} focused={activePanel === 'commits'} width={centerW} height={commitH}>
+          <Panel title="COMMITS" titleColor={C.cyan} focused={activePanel === 'commits'} width={centerW} height={commitH} shortcut="3">
             <CommitPanel
               commits={git.commits}
               cursor={state.panels.commits.cursor}
@@ -244,6 +278,7 @@ function GitApp() {
             selectedFile={git.selectedFile}
             innerW={rightInnerW}
             height={mainH}
+            scroll={state.panels.diff.scroll}
           />
         </Panel>
       </Box>
@@ -257,10 +292,11 @@ function GitApp() {
 
       {/* Overlays */}
       {dialog && dialog.type === 'confirm' && (
-        <Box position="absolute" marginLeft={Math.floor(cols / 2) - 20} marginTop={Math.floor(rows / 2) - 5}>
+        <Box position="absolute" marginLeft={Math.max(0, Math.floor(cols / 2) - Math.floor((dialog.width || 40) / 2))} marginTop={Math.max(0, Math.floor(rows / 2) - Math.floor((dialog.message?.split('\n').length || 4) / 2) - 3)}>
           <ConfirmDialog
             title={dialog.title}
             message={dialog.message}
+            width={dialog.width}
             onConfirm={() => handleDialogAction('confirm')}
             onCancel={() => dispatch(clearDialog())}
           />
@@ -268,7 +304,7 @@ function GitApp() {
       )}
 
       {dialog && dialog.type === 'input' && (
-        <Box position="absolute" marginLeft={Math.floor(cols / 2) - 20} marginTop={Math.floor(rows / 2) - 4}>
+        <Box position="absolute" marginLeft={Math.floor(cols / 2) - 25} marginTop={Math.floor(rows / 2) - 5}>
           <InputDialog
             title={dialog.title}
             message={dialog.message}
@@ -295,6 +331,14 @@ function GitApp() {
           <SearchOverlay
             onSearch={(q) => dispatch(setSearch({ ...search, query: q, active: false }))}
             onClose={() => dispatch(clearSearch())}
+          />
+        </Box>
+      )}
+
+      {themeOpen && (
+        <Box position="absolute" marginLeft={Math.floor(cols / 2) - 22} marginTop={3}>
+          <ThemeSelector
+            onClose={() => { setThemeOpen(false); setThemeKey(k => k + 1); }}
           />
         </Box>
       )}

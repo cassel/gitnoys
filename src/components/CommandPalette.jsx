@@ -17,6 +17,7 @@ const COMMANDS = [
   { id: 'undo', label: 'Undo Last Action', key: 'z', category: 'undo' },
   { id: 'refresh', label: 'Refresh', key: 'R', category: 'general' },
   { id: 'search', label: 'Search', key: '/', category: 'general' },
+  { id: 'theme', label: 'Change Theme', key: 't', category: 'general' },
   { id: 'help', label: 'Help', key: '?', category: 'general' },
 ];
 

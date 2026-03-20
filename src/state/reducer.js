@@ -1,25 +1,27 @@
 export const initialState = {
-  mode: 'normal',          // normal | input | search | confirm | command
-  activePanel: 'files',    // files | commits | branches | stash
+  mode: 'normal',
+  activePanel: 'files',
   panels: {
-    files: { cursor: 0, scroll: 0, section: 'unstaged' }, // section: staged | unstaged | untracked
+    files: { cursor: 0, scroll: 0, section: 'unstaged' },
     commits: { cursor: 0, scroll: 0 },
     branches: { cursor: 0, scroll: 0 },
     stash: { cursor: 0, scroll: 0 },
+    diff: { scroll: 0 },
   },
   search: { query: '', results: [], active: false },
-  dialog: null,            // { type: 'confirm'|'input', title, message, value, onConfirm, onCancel }
+  dialog: null,
   commandPalette: { open: false, query: '' },
-  statusMessage: '',       // Status bar message
+  statusMessage: '',
   loading: false,
   git: {
     cwd: process.cwd(),
+    cwdStack: [],
     repoName: '',
-    status: null,          // from getStatus()
-    commits: [],           // from getLog()
+    status: null,
+    commits: [],
     branches: { local: [], remote: [] },
     stashes: [],
-    diff: [],              // current diff files
+    diff: [],
     selectedFile: null,
     selectedDiffStaged: false,
   },
@@ -52,13 +54,25 @@ export function reducer(state, action) {
     }
 
     case 'SET_CURSOR': {
-      const panel = state.panels[state.activePanel];
+      const panelKey = action.panel || state.activePanel;
+      const panel = state.panels[panelKey];
       if (!panel) return state;
       return {
         ...state,
         panels: {
           ...state.panels,
-          [state.activePanel]: { ...panel, cursor: action.value },
+          [panelKey]: { ...panel, cursor: Math.max(0, action.value) },
+        },
+      };
+    }
+
+    case 'SET_FILE_SECTION': {
+      const fp = state.panels.files;
+      return {
+        ...state,
+        panels: {
+          ...state.panels,
+          files: { ...fp, section: action.section, cursor: 0 },
         },
       };
     }
@@ -74,6 +88,22 @@ export function reducer(state, action) {
           ...state.panels,
           files: { ...fp, section: next, cursor: 0 },
         },
+      };
+    }
+
+    case 'SCROLL_DIFF': {
+      const dp = state.panels.diff;
+      const newScroll = Math.max(0, dp.scroll + action.delta);
+      return {
+        ...state,
+        panels: { ...state.panels, diff: { ...dp, scroll: newScroll } },
+      };
+    }
+
+    case 'SET_DIFF_SCROLL': {
+      return {
+        ...state,
+        panels: { ...state.panels, diff: { ...state.panels.diff, scroll: action.value } },
       };
     }
 
@@ -100,13 +130,46 @@ export function reducer(state, action) {
       return { ...state, git: { ...state.git, ...action.data } };
 
     case 'SET_SELECTED_FILE':
-      return { ...state, git: { ...state.git, selectedFile: action.file, selectedDiffStaged: action.staged || false } };
+      return {
+        ...state,
+        git: { ...state.git, selectedFile: action.file, selectedDiffStaged: action.staged || false },
+        panels: { ...state.panels, diff: { scroll: 0 } },
+      };
 
     case 'SET_STATUS_MESSAGE':
       return { ...state, statusMessage: action.message };
 
     case 'SET_LOADING':
       return { ...state, loading: action.loading };
+
+    case 'NAVIGATE_SUBMODULE':
+      return {
+        ...state,
+        git: {
+          ...state.git,
+          cwd: action.cwd,
+          cwdStack: [...state.git.cwdStack, state.git.cwd],
+          selectedFile: null,
+          diff: [],
+        },
+        panels: { ...initialState.panels },
+      };
+
+    case 'NAVIGATE_BACK': {
+      const stack = state.git.cwdStack;
+      if (stack.length === 0) return state;
+      return {
+        ...state,
+        git: {
+          ...state.git,
+          cwd: stack[stack.length - 1],
+          cwdStack: stack.slice(0, -1),
+          selectedFile: null,
+          diff: [],
+        },
+        panels: { ...initialState.panels },
+      };
+    }
 
     default:
       return state;
